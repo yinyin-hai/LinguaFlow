@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinguaFlow</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="quickShell" class="quick-shell">
+    <section class="quick-frame">
+      <button id="openAssistantButton" class="quick-close hidden" type="button" aria-label="打开助手"></button>
+
+      <label class="field-label" for="quickInput">输入需要翻译的内容</label>
+      <div class="quick-input-row">
+        <textarea id="quickInput" class="quick-input"></textarea>
+        <button id="quickGenerateButton" class="mini-btn" type="button">生成</button>
+      </div>
+
+      <div class="result-title-row">
+        <span id="quickResultTitle">推荐英文表达</span>
+        <span id="quickResultStatus" class="sr-meta">未生成</span>
+        <span id="quickLanguageMeta" class="sr-meta">默认目标语言：英文</span>
+      </div>
+      <section id="quickResult" class="quick-result is-empty">
+        <div id="quickLoading" class="loading-row hidden">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>生成中...</span>
+        </div>
+        <div id="quickResultBody" class="quick-result-body">
+          <p class="empty-text">译文会显示在这里。</p>
+        </div>
+      </section>
+
+      <div class="quick-actions">
+        <button id="quickCopyButton" class="outline-btn" type="button" disabled>复制</button>
+        <button id="quickStoreButton" class="outline-btn" type="button" disabled>未存入</button>
+        <button id="quickOpenAssistantInline" class="outline-btn accent" type="button">打开助手</button>
+        <button id="quickClearButton" class="outline-btn ghost-clear" type="button">清空</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="assistantShell" class="assistant-shell hidden">
+    <header class="app-header">
+      <div class="logo-box" aria-hidden="true">LF</div>
+      <strong>LinguaFlow</strong>
+      <button id="backToQuickButton" class="top-link" type="button">快捷译</button>
+    </header>
+
+    <section class="app-content">
+      <section id="generateSection" class="panel-section active">
+        <div class="sub-tabs generate-tabs">
+          <button class="sub-tab active" type="button" data-smart-tab="smartTranslate">即刻译</button>
+          <button class="sub-tab" type="button" data-smart-tab="scenarioTalk">场景话术</button>
+        </div>
+
+        <div id="smartTranslateTab" class="smart-tab active">
+          <section class="tool-panel">
+            <textarea id="smartTranslateInput" class="main-input" placeholder="请输入原句......"></textarea>
+            <button id="smartTranslateGenerateButton" class="bar-btn" type="button">一键直译</button>
+
+            <div class="section-label">译文生成</div>
+            <div class="output-wrap">
+              <section id="smartTranslateOutput" class="output-box empty-zone">生成结果会显示为单条目标语言译文。</section>
+              <button id="smartTranslateCopyButton" class="side-copy" type="button" disabled>复制</button>
+            </div>
+
+            <div class="bottom-actions">
+              <button id="smartTranslateFavoriteButton" class="outline-btn" type="button" disabled>收藏</button>
+              <button id="smartTranslateStoreButton" class="outline-btn" type="button" disabled>未存入</button>
+              <button id="smartTranslateClearButton" class="outline-btn" type="button">清空</button>
+            </div>
+            <span id="smartTranslateStoreState" class="state-pill">未存入</span>
+          </section>
+        </div>
+
+        <div id="scenarioTalkTab" class="smart-tab">
+          <section class="tool-panel">
+            <textarea id="scenarioIdeaInput" class="main-input" placeholder="请输入你的想法........."></textarea>
+
+            <div class="scene-action-row">
+              <select id="scenarioSceneSelect">
+                <option value="">选择场景</option>
+                <option value="工作沟通">工作沟通</option>
+                <option value="正式邮件">正式邮件</option>
+                <option value="领导汇报">领导汇报</option>
+                <option value="日常协作">日常协作</option>
+              </select>
+              <select id="scenarioToneSelect">
+                <option value="自然得体">自然得体</option>
+                <option value="正式">正式</option>
+                <option value="简洁">简洁</option>
+              </select>
+              <button id="scenarioGenerateButton" class="outline-btn" type="button">生成推荐</button>
+            </div>
+
+            <div class="section-label">推荐话术</div>
+            <div class="output-wrap scenario-output-wrap">
+              <section id="scenarioOutput" class="output-box scenario-output empty-zone">系统会输出中文润色版和目标外语表达。</section>
+              <button id="scenarioCopyCnButton" class="side-copy copy-cn" type="button" disabled>复制</button>
+              <button id="scenarioCopyForeignButton" class="side-copy copy-foreign" type="button" disabled>复制</button>
+            </div>
+
+            <div class="bottom-actions">
+              <button id="scenarioFavoriteButton" class="outline-btn" type="button" disabled>收藏</button>
+              <button id="scenarioStoreButton" class="outline-btn" type="button" disabled>未存入</button>
+              <button id="scenarioClearButton" class="outline-btn" type="button">清空</button>
+            </div>
+            <span id="scenarioStoreState" class="state-pill">未存入</span>
+          </section>
+        </div>
+      </section>
+
+      <section id="corpusSection" class="panel-section">
+        <div class="sub-tabs corpus-tabs">
+          <button class="sub-tab active" type="button" data-corpus-view="all">全部语料 <span>2</span></button>
+          <button class="sub-tab" type="button" data-corpus-view="favorite">已收藏 <span>1</span></button>
+          <button class="sub-tab" type="button" data-corpus-view="today">今日回顾 <span>2</span></button>
+        </div>
+
+        <div class="filter-bar">
+          <input id="corpusSearchInput" class="search-input" placeholder="搜索语料内容......" />
+          <select id="sourceFilter">
+            <option value="">全部</option>
+            <option value="instant_translate">即刻译</option>
+            <option value="scenario_talk">场景话术</option>
+          </select>
+          <select id="sceneFilter">
+            <option value="">全部场景</option>
+            <option value="工作沟通">工作沟通</option>
+            <option value="正式邮件">正式邮件</option>
+            <option value="领导汇报">领导汇报</option>
+            <option value="日常协作">日常协作</option>
+          </select>
+        </div>
+
+        <div id="corpusCount" class="library-count">0 条语料</div>
+        <div id="corpusList" class="corpus-list"></div>
+      </section>
+
+      <section id="settingsSection" class="panel-section">
+        <div class="settings-scroll">
+          <section class="settings-card">
+            <h2>基础偏好</h2>
+            <div class="setting-row">
+              <label>
+                <span>默认目标语言</span>
+                <select id="defaultTargetLanguage">
+                  <option value="英文">英文</option>
+                  <option value="韩文">韩文</option>
+                  <option value="日语">日语</option>
+                  <option value="法语">法语</option>
+                  <option value="德语">德语</option>
+                </select>
+              </label>
+              <label>
+                <span>默认语气</span>
+                <select id="defaultTone">
+                  <option value="自然得体">自然得体</option>
+                  <option value="正式">正式</option>
+                  <option value="简洁">简洁</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <h2>高级模型</h2>
+            <button id="toggleApiButton" class="outline-btn api-toggle" type="button">展开API配置</button>
+
+            <div id="apiFields" class="api-fields hidden">
+            <label>
+              <span>模型供应商</span>
+              <select id="providerSelect">
+                <option value="mock">本地 Mock</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="openai-compatible">OpenAI Compatible</option>
+              </select>
+            </label>
+            <label>
+              <span>模型名称</span>
+              <input id="modelNameInput" placeholder="deepseek-v4-flash" />
+            </label>
+            <label class="full-field">
+              <span>API Key</span>
+              <input id="apiKeyInput" type="password" autocomplete="off" />
+            </label>
+            <label class="full-field">
+              <span>接口地址</span>
+              <input id="endpointInput" placeholder="https://api.deepseek.com" />
+            </label>
+            </div>
+          </section>
+        </div>
+        <div class="settings-actions">
+          <button id="saveSettingsButton" class="save-btn" type="button">保存设置</button>
+        </div>
+      </section>
+    </section>
+
+    <nav class="main-nav" aria-label="主模块">
+      <button class="nav-item active" type="button" data-section="generate">智能生成</button>
+      <button class="nav-item" type="button" data-section="corpus">语料库</button>
+      <button class="nav-item" type="button" data-section="settings">设置</button>
+    </nav>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite">已完成</div>
+  <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <section class="modal-panel">
+      <h2 id="confirmTitle">确认删除语料？</h2>
+      <p>删除后会从语料库移除，并同步取消对应生成记录的存入状态。</p>
+      <div class="modal-actions">
+        <button id="cancelDeleteButton" class="outline-btn" type="button">取消</button>
+        <button id="confirmDeleteButton" class="outline-btn danger" type="button">确定删除</button>
+      </div>
+    </section>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>

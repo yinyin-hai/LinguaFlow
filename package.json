@@ -1,0 +1,14 @@
+{
+  "name": "linguaflow-project",
+  "version": "0.1.0",
+  "description": "LinguaFlow desktop expression assistant MVP",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node scripts/smoke-test.js"
+  },
+  "devDependencies": {
+    "electron": "13.6.9"
+  }
+}
