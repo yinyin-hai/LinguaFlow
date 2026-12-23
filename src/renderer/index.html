@@ -11,7 +11,25 @@
     <section class="quick-frame">
       <button id="openAssistantButton" class="quick-close hidden" type="button" aria-label="打开助手"></button>
 
-      <label class="field-label" for="quickInput">输入需要翻译的内容</label>
+      <div class="quick-header-row">
+        <label class="field-label" for="quickInput">输入需要翻译的内容</label>
+        <div class="quick-mode-controls">
+          <label class="mode-switch compact" for="quickAutoToggle">
+            <input id="quickAutoToggle" type="checkbox" checked />
+            <span class="mode-switch-track" aria-hidden="true"></span>
+            <span class="mode-switch-label">自动互译</span>
+          </label>
+          <button id="quickDirectionHint" class="direction-pill compact" type="button" title="点击切换为手动指定目标语言">中 ⇄ 英文</button>
+          <select id="quickTargetSelect" class="target-lang-select compact hidden" aria-label="手动选择目标语言">
+            <option value="中文">译为 中文</option>
+            <option value="英文">译为 英文</option>
+            <option value="韩文">译为 韩文</option>
+            <option value="日语">译为 日语</option>
+            <option value="法语">译为 法语</option>
+            <option value="德语">译为 德语</option>
+          </select>
+        </div>
+      </div>
       <div class="quick-input-row">
         <textarea id="quickInput" class="quick-input"></textarea>
         <button id="quickGenerateButton" class="mini-btn" type="button">生成</button>
@@ -21,6 +39,18 @@
         <span id="quickResultTitle">推荐英文表达</span>
         <span id="quickResultStatus" class="sr-meta">未生成</span>
         <span id="quickLanguageMeta" class="sr-meta">默认目标语言：英文</span>
+        <div class="result-title-actions">
+          <button id="quickAccentButton" class="speed-pill compact hidden" type="button" title="一键切换美式/英式英语发音">美音</button>
+          <button id="quickSpeedButton" class="speed-pill compact hidden" type="button" title="切换朗读语速（支持 0.75x 慢速跟读）">1.0x</button>
+          <button id="quickSpeakButton" class="speak-pill hidden" type="button" disabled title="朗读译文 (Alt+S)" aria-label="朗读译文">
+            <svg class="speak-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M2.5 6.2H5.2L8.6 3.3V12.7L5.2 9.8H2.5V6.2Z" fill="currentColor"/>
+              <path d="M10.7 5.7C11.6 6.5 11.6 9.5 10.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              <path d="M12.6 4C14.1 5.6 14.1 10.4 12.6 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span>朗读</span>
+          </button>
+        </div>
       </div>
       <section id="quickResult" class="quick-result is-empty">
         <div id="quickLoading" class="loading-row hidden">
@@ -33,7 +63,8 @@
       </section>
 
       <div class="quick-actions">
-        <button id="quickCopyButton" class="outline-btn" type="button" disabled>复制</button>
+        <button id="quickCopyButton" class="outline-btn" type="button" disabled title="复制译文 (Ctrl+Shift+C)">复制</button>
+        <button id="quickReplaceButton" class="outline-btn" type="button" disabled title="粘贴覆盖原应用中的选中文本">替换</button>
         <button id="quickStoreButton" class="outline-btn" type="button" disabled>未存入</button>
         <button id="quickOpenAssistantInline" class="outline-btn accent" type="button">打开助手</button>
         <button id="quickClearButton" class="outline-btn ghost-clear" type="button">清空</button>
@@ -56,14 +87,47 @@
         </div>
 
         <div id="smartTranslateTab" class="smart-tab active">
-          <section class="tool-panel">
-            <textarea id="smartTranslateInput" class="main-input" placeholder="请输入原句......"></textarea>
+          <section class="tool-panel smart-translate-panel">
+            <textarea id="smartTranslateInput" class="main-input" placeholder="请输入中文或外语原句......"></textarea>
+
+            <div class="translate-mode-row">
+              <label class="mode-switch" for="smartAutoToggle">
+                <input id="smartAutoToggle" type="checkbox" checked />
+                <span class="mode-switch-track" aria-hidden="true"></span>
+                <span class="mode-switch-label">自动互译</span>
+              </label>
+              <button id="smartDirectionHint" class="direction-pill" type="button" title="点击切换为手动指定目标语言">中 ⇄ 英文</button>
+              <select id="smartTargetSelect" class="target-lang-select hidden" aria-label="手动选择目标语言">
+                <option value="中文">译为 中文</option>
+                <option value="英文">译为 英文</option>
+                <option value="韩文">译为 韩文</option>
+                <option value="日语">译为 日语</option>
+                <option value="法语">译为 法语</option>
+                <option value="德语">译为 德语</option>
+              </select>
+            </div>
+
             <button id="smartTranslateGenerateButton" class="bar-btn" type="button">一键直译</button>
 
-            <div class="section-label">译文生成</div>
-            <div class="output-wrap">
+            <div class="section-label-row">
+              <div class="section-label">译文生成</div>
+              <div class="label-right-actions">
+                <button id="smartAccentButton" class="speed-pill" type="button" title="一键切换美式/英式英语发音">美音</button>
+                <button id="smartSpeedButton" class="speed-pill" type="button" title="切换朗读语速（支持 0.75x 慢速跟读）">1.0x</button>
+              </div>
+            </div>
+            <div id="smartTranslateOutputWrap" class="output-wrap">
               <section id="smartTranslateOutput" class="output-box empty-zone">生成结果会显示为单条目标语言译文。</section>
-              <button id="smartTranslateCopyButton" class="side-copy" type="button" disabled>复制</button>
+              <div id="smartTranslateSideActions" class="side-actions hidden">
+                <button id="smartTranslateSpeakButton" class="side-speak" type="button" disabled title="朗读译文 (Alt+S)" aria-label="朗读译文">
+                  <svg class="speak-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M2.5 6.2H5.2L8.6 3.3V12.7L5.2 9.8H2.5V6.2Z" fill="currentColor"/>
+                    <path d="M10.7 5.7C11.6 6.5 11.6 9.5 10.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                    <path d="M12.6 4C14.1 5.6 14.1 10.4 12.6 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <button id="smartTranslateCopyButton" class="side-copy" type="button" disabled title="复制译文 (Ctrl+Shift+C)">复制</button>
+              </div>
             </div>
 
             <div class="bottom-actions">
@@ -95,10 +159,30 @@
               <button id="scenarioGenerateButton" class="outline-btn" type="button">生成推荐</button>
             </div>
 
-            <div class="section-label">推荐话术</div>
+            <div class="section-label-row">
+              <div class="section-label">推荐话术</div>
+              <div class="label-right-actions">
+                <button id="scenarioAccentButton" class="speed-pill" type="button" title="一键切换美式/英式英语发音">美音</button>
+                <button id="scenarioSpeedButton" class="speed-pill" type="button" title="切换朗读语速（支持 0.75x 慢速跟读）">1.0x</button>
+              </div>
+            </div>
             <div class="output-wrap scenario-output-wrap">
               <section id="scenarioOutput" class="output-box scenario-output empty-zone">系统会输出中文润色版和目标外语表达。</section>
+              <button id="scenarioSpeakCnButton" class="side-speak hidden" type="button" disabled title="朗读中文润色版" aria-label="朗读中文润色版">
+                <svg class="speak-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2.5 6.2H5.2L8.6 3.3V12.7L5.2 9.8H2.5V6.2Z" fill="currentColor"/>
+                  <path d="M10.7 5.7C11.6 6.5 11.6 9.5 10.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  <path d="M12.6 4C14.1 5.6 14.1 10.4 12.6 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                </svg>
+              </button>
               <button id="scenarioCopyCnButton" class="side-copy copy-cn" type="button" disabled>复制</button>
+              <button id="scenarioSpeakForeignButton" class="side-speak hidden" type="button" disabled title="朗读外语表达" aria-label="朗读外语表达">
+                <svg class="speak-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2.5 6.2H5.2L8.6 3.3V12.7L5.2 9.8H2.5V6.2Z" fill="currentColor"/>
+                  <path d="M10.7 5.7C11.6 6.5 11.6 9.5 10.7 10.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                  <path d="M12.6 4C14.1 5.6 14.1 10.4 12.6 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                </svg>
+              </button>
               <button id="scenarioCopyForeignButton" class="side-copy copy-foreign" type="button" disabled>复制</button>
             </div>
 
@@ -126,6 +210,7 @@
             <option value="instant_translate">即刻译</option>
             <option value="scenario_talk">场景话术</option>
           </select>
+          <button id="corpusPlaylistButton" class="outline-btn playlist-btn" type="button" title="连播当前列表中的全部译文">▶ 连播</button>
           <select id="sceneFilter">
             <option value="">全部场景</option>
             <option value="工作沟通">工作沟通</option>
@@ -162,6 +247,131 @@
                   <option value="简洁">简洁</option>
                 </select>
               </label>
+            </div>
+            <div class="setting-toggle-row">
+              <div class="setting-toggle-copy">
+                <strong>自动双向互译</strong>
+                <span>外语自动译为中文，中文译为默认目标语言；关闭后可手动指定目标语言。</span>
+              </div>
+              <label class="mode-switch" for="autoBidirectionalSetting">
+                <input id="autoBidirectionalSetting" type="checkbox" checked />
+                <span class="mode-switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <h2>语音朗读</h2>
+            <div class="setting-row">
+              <label>
+                <span>英语口音</span>
+                <select id="englishAccentSelect">
+                  <option value="en-US">美式英语（默认）</option>
+                  <option value="en-GB">英式英语</option>
+                </select>
+              </label>
+              <label>
+                <span>默认语速</span>
+                <select id="speechRateSelect">
+                  <option value="0.75">0.75x 慢速跟读</option>
+                  <option value="1">1.0x 标准语速</option>
+                  <option value="1.25">1.25x 较快</option>
+                </select>
+              </label>
+            </div>
+            <div class="setting-row setting-row-spaced">
+              <label>
+                <span>语音引擎</span>
+                <select id="speechEngineSelect">
+                  <option value="piper" selected>独立离线语音包 (Piper，默认)</option>
+                  <option value="system">系统本地语音</option>
+                  <option value="openai-tts">在线神经语音 (OpenAI TTS)</option>
+                </select>
+              </label>
+              <label>
+                <span>系统音色</span>
+                <select id="speechVoiceSelect">
+                  <option value="">按语种/口音自动匹配</option>
+                </select>
+              </label>
+            </div>
+            <div id="voicePackQuickCard" class="voice-install-card">
+              <div class="voice-install-head">
+                <strong id="voicePackTitle">独立美/英神经语音包（免配系统语音）</strong>
+                <span id="voicePackBadge" class="voice-pack-badge">未安装</span>
+              </div>
+              <p id="voicePackDesc" class="voice-hint">一键下载适配当前系统的开源 Piper 引擎 + 美式 (Lessac) 与英式 (Cori) 离线神经语音，装完自动切换，发音标准且完全离线。</p>
+              <div id="voicePackProgressWrap" class="voice-progress-wrap hidden">
+                <div class="voice-progress-track">
+                  <div id="voicePackProgressBar" class="voice-progress-fill" style="width: 0%"></div>
+                </div>
+                <span id="voicePackProgressText" class="voice-progress-text">准备下载...</span>
+              </div>
+              <div class="voice-install-actions">
+                <button id="installVoicePackButton" class="outline-btn install-pack-btn" type="button">一键下载美/英语音包</button>
+                <button id="cancelVoicePackButton" class="mini-pill-btn hidden" type="button">取消下载</button>
+              </div>
+            </div>
+            <div id="voiceMissingNotice" class="voice-missing-notice hidden">
+              <span id="voiceMissingNoticeText"></span>
+              <button id="switchOnlineTtsButton" class="mini-pill-btn warning-pill" type="button">切换为在线神经语音</button>
+            </div>
+            <div class="voice-meta-row">
+              <span id="voiceCoverageHint" class="voice-hint">正在检测系统可用语音...</span>
+              <div class="voice-test-actions">
+                <button id="testVoiceUsButton" class="mini-pill-btn" type="button">试听美音</button>
+                <button id="testVoiceUkButton" class="mini-pill-btn" type="button">试听英音</button>
+                <button id="testVoiceCnButton" class="mini-pill-btn" type="button">试听中文</button>
+              </div>
+            </div>
+            <div class="advanced-voice-bar">
+              <button id="toggleVoicePackButton" class="outline-btn api-toggle wide-toggle" type="button">展开独立语音包配置</button>
+            </div>
+            <div id="voicePackFields" class="api-fields hidden">
+              <div class="full-field voice-pack-box">
+                <span id="voicePackStatusHint" class="voice-hint">正在检测离线语音包目录...</span>
+                <button id="openVoicePackFolderButton" class="mini-pill-btn" type="button">打开语音包目录</button>
+              </div>
+              <label class="full-field">
+                <span>在线 TTS 接口地址（可选，支持 /audio/speech）</span>
+                <input id="ttsEndpointInput" placeholder="https://api.openai.com/v1" />
+              </label>
+              <label>
+                <span>TTS 模型</span>
+                <input id="ttsModelInput" placeholder="tts-1" />
+              </label>
+              <label>
+                <span>美音 / 英音音色</span>
+                <div class="inline-pair">
+                  <input id="ttsVoiceUsInput" placeholder="美: alloy" />
+                  <input id="ttsVoiceUkInput" placeholder="英: fable" />
+                </div>
+              </label>
+              <label class="full-field">
+                <span>TTS API Key</span>
+                <input id="ttsApiKeyInput" type="password" autocomplete="off" />
+              </label>
+            </div>
+          </section>
+
+          <section class="settings-card">
+            <h2>离线词典与省 Token</h2>
+            <div class="setting-toggle-row no-top-border">
+              <div class="setting-toggle-copy">
+                <strong>优先本地词典与缓存（0 Token）</strong>
+                <span>常见英语词汇直接查本地词典，重复翻译命中缓存，大幅减少 AI Token 消耗。</span>
+              </div>
+              <label class="mode-switch" for="preferOfflineCacheSetting">
+                <input id="preferOfflineCacheSetting" type="checkbox" checked />
+                <span class="mode-switch-track" aria-hidden="true"></span>
+              </label>
+            </div>
+            <div class="voice-meta-row">
+              <span id="tokenStatsHint" class="voice-hint">正在统计本地词典与缓存命中...</span>
+              <div class="voice-test-actions">
+                <button id="openDictFolderButton" class="mini-pill-btn" type="button">词典目录</button>
+                <button id="clearCacheButton" class="mini-pill-btn" type="button">清空缓存</button>
+              </div>
             </div>
           </section>
 

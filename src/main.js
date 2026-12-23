@@ -1,19 +1,24 @@
-const { app, BrowserWindow, clipboard, globalShortcut, ipcMain, nativeTheme, screen } = require('electron');
+const { app, BrowserWindow, clipboard, globalShortcut, ipcMain, nativeTheme, screen, shell } = require('electron');
 const path = require('path');
 const { execFile } = require('child_process');
 const translator = require('./translator');
+const dictionary = require('./dictionary');
 const store = require('./storage');
+const speech = require('./speech');
+const voiceInstaller = require('./voice-installer');
+const platformHelper = require('./platform');
 
 let mainWindow;
+let cachedLinuxInputTool = null;
 
 const WINDOW_SIZE = {
-  quick: { width: 432, height: 290 },
-  assistant: { width: 432, height: 660 }
+  quick: { width: 456, height: 304 },
+  assistant: { width: 468, height: 700 }
 };
 
 const QUICK_WINDOW_LIMITS = {
-  minHeight: 290,
-  maxHeight: 520
+  minHeight: 304,
+  maxHeight: 580
 };
 
 function clampBoundsToWorkArea(bounds) {
@@ -30,7 +35,7 @@ function clampBoundsToWorkArea(bounds) {
 }
 
 function applyWindowMode(mode, options = {}) {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   const size = WINDOW_SIZE[mode] || WINDOW_SIZE.quick;
   mainWindow.setMinimumSize(mode === 'assistant' ? 340 : 340, mode === 'assistant' ? 620 : 260);
   const currentBounds = mainWindow.getBounds();
@@ -45,7 +50,7 @@ function applyWindowMode(mode, options = {}) {
 }
 
 function resizeQuickWindow(contentHeight) {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
   const currentBounds = mainWindow.getBounds();
   const contentBounds = mainWindow.getContentBounds();
   const frameHeight = Math.max(0, currentBounds.height - contentBounds.height);
@@ -89,6 +94,17 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  if (process.platform === 'darwin') {
+    try {
+      mainWindow.setAlwaysOnTop(true, 'floating');
+      mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    } catch (_error) {
+      // Ignore macOS workspace option errors.
+    }
+  }
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
   mainWindow.once('ready-to-show', () => {
     applyWindowMode('quick', { center: true });
     mainWindow.show();
@@ -97,40 +113,75 @@ function createWindow() {
   });
 }
 
+function getLinuxInputTool() {
+  if (cachedLinuxInputTool === null) {
+    cachedLinuxInputTool = process.platform === 'linux'
+      ? platformHelper.detectLinuxInputTool()
+      : '';
+  }
+  return cachedLinuxInputTool;
+}
+
 function copySelectedTextFromForegroundApp() {
   return new Promise((resolve) => {
-    const originalClipboard = clipboard.readText();
-    const sentinel = `__LINGUAFLOW_SELECTION_SENTINEL_${Date.now()}__`;
+    // On Linux (X11 / primary-selection Wayland), reading PRIMARY selection is instant and avoids sending Ctrl+C (SIGINT) to terminals.
+    if (process.platform === 'linux') {
+      try {
+        const primarySelection = clipboard.readText('selection').trim();
+        if (primarySelection) {
+          resolve({ text: primarySelection, hasSelectedText: true });
+          return;
+        }
+      } catch (_error) {
+        // Fallback to simulated copy below if available.
+      }
+    }
 
-    if (process.platform !== 'win32') {
+    const linuxTool = getLinuxInputTool();
+    const spec = platformHelper.buildCopyShortcutCommand({
+      platform: process.platform,
+      linuxTool
+    });
+    if (!spec) {
       resolve({ text: '', hasSelectedText: false });
       return;
     }
 
+    const originalClipboard = clipboard.readText();
+    const sentinel = `__LINGUAFLOW_SELECTION_SENTINEL_${Date.now()}__`;
     clipboard.writeText(sentinel);
-    const command = [
-      'Add-Type -AssemblyName System.Windows.Forms',
-      'Start-Sleep -Milliseconds 80',
-      "[System.Windows.Forms.SendKeys]::SendWait('^c')"
-    ].join('; ');
 
-    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], () => {
-      setTimeout(() => {
-        const copiedText = clipboard.readText().trim();
-        const hasSelectedText = Boolean(copiedText && copiedText !== sentinel);
-        clipboard.writeText(originalClipboard);
-        resolve({
-          text: hasSelectedText ? copiedText : '',
-          hasSelectedText
-        });
-      }, 220);
-    });
+    const runCopy = () => {
+      execFile(spec.command, spec.args, { windowsHide: true }, () => {
+        setTimeout(() => {
+          const copiedText = clipboard.readText().trim();
+          const hasSelectedText = Boolean(copiedText && copiedText !== sentinel);
+          clipboard.writeText(originalClipboard);
+          resolve({
+            text: hasSelectedText ? copiedText : '',
+            hasSelectedText
+          });
+        }, 220);
+      });
+    };
+
+    if (spec.delayMs > 0) {
+      setTimeout(runCopy, spec.delayMs);
+    } else {
+      runCopy();
+    }
   });
 }
 
 async function showQuickTranslate() {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
   const result = await copySelectedTextFromForegroundApp();
+  if (process.platform === 'darwin' && typeof app.show === 'function') {
+    app.show();
+  }
   applyWindowMode('quick');
   mainWindow.show();
   mainWindow.focus();
@@ -147,43 +198,89 @@ function pasteTextToPreviousApp(text) {
     const originalClipboard = clipboard.readText();
     clipboard.writeText(text || '');
 
-    if (mainWindow) mainWindow.hide();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.hide();
+    }
+    if (process.platform === 'darwin' && typeof app.hide === 'function') {
+      app.hide();
+    }
 
-    if (process.platform !== 'win32') {
-      resolve({ ok: false, message: '当前自动替换仅实现了 Windows MVP。内容已复制到剪贴板。' });
+    const linuxTool = getLinuxInputTool();
+    const spec = platformHelper.buildPasteShortcutCommand({
+      platform: process.platform,
+      linuxTool
+    });
+    if (!spec) {
+      store.addEvent('replace', { ok: false, reason: 'missing_tool' });
+      resolve({
+        ok: false,
+        message: platformHelper.getPasteFailureMessage(process.platform, { missingTool: true })
+      });
       return;
     }
 
-    const command = [
-      'Add-Type -AssemblyName System.Windows.Forms',
-      'Start-Sleep -Milliseconds 150',
-      "[System.Windows.Forms.SendKeys]::SendWait('^v')"
-    ].join('; ');
-
-    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], (error) => {
-      setTimeout(() => {
-        if (originalClipboard) clipboard.writeText(originalClipboard);
-      }, 1000);
-      store.addEvent('replace', { ok: !error });
-      resolve({
-        ok: !error,
-        message: error ? '自动替换失败，内容已保留在剪贴板。' : '已尝试覆盖原文本。'
+    const runPaste = () => {
+      execFile(spec.command, spec.args, { windowsHide: true }, (error) => {
+        if (!error && originalClipboard) {
+          setTimeout(() => {
+            clipboard.writeText(originalClipboard);
+          }, 1000);
+        }
+        store.addEvent('replace', { ok: !error });
+        resolve({
+          ok: !error,
+          message: error
+            ? platformHelper.getPasteFailureMessage(process.platform, { missingTool: false })
+            : '已尝试覆盖原文本。'
+        });
       });
-    });
+    };
+
+    if (spec.delayMs > 0) {
+      setTimeout(runPaste, spec.delayMs);
+    } else {
+      runPaste();
+    }
   });
 }
 
 app.whenReady().then(() => {
-  store.init(app.getPath('userData'));
+  const userDataPath = app.getPath('userData');
+  store.init(userDataPath);
+  dictionary.initExternalDictionaries(userDataPath);
+  speech.getVoicePackStatus(userDataPath);
   createWindow();
-  globalShortcut.register('CommandOrControl+Shift+L', showQuickTranslate);
+
+  // Warm the default offline Piper neural voice model shortly after window paint so the very first click plays instantly.
+  setTimeout(() => {
+    speech.prewarmSpeech({
+      settings: store.getSettings(),
+      userDataPath
+    }).catch(() => {});
+  }, 600);
+
+  try {
+    const registered = globalShortcut.register('CommandOrControl+Shift+L', showQuickTranslate);
+    if (!registered) {
+      console.warn('LinguaFlow: Failed to register global shortcut CommandOrControl+Shift+L (may be occupied or unsupported on current desktop session).');
+    }
+  } catch (error) {
+    console.warn('LinguaFlow: Global shortcut registration error:', error && error.message ? error.message : error);
+  }
 
   app.on('activate', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.show();
+      mainWindow.focus();
+      return;
+    }
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('will-quit', () => {
+  voiceInstaller.cancelVoicePackInstall();
+  speech.shutdown();
   globalShortcut.unregisterAll();
 });
 
@@ -201,25 +298,57 @@ ipcMain.handle('resize-quick-window', async (_event, contentHeight) => {
   return { ok: true };
 });
 
-ipcMain.handle('generate', async (_event, payload) => {
+ipcMain.handle('hide-window', async () => {
+  speech.stopSpeaking();
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+  return { ok: true };
+});
+
+ipcMain.handle('generate', async (event, payload) => {
+  const safePayload = payload || {};
   const settings = store.getSettings();
-  const result = await translator.generate(payload || {}, settings);
-  const sourceType = payload.sourceType || result.mode || 'quick_translate';
+  const requestId = safePayload.requestId || '';
+  const result = await translator.generate(safePayload, settings, {
+    cache: {
+      buildKey: store.buildTranslationCacheKey,
+      get: store.getCachedTranslation,
+      set: store.setCachedTranslation
+    },
+    onStream: requestId
+      ? (chunk) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('generate-stream', { requestId, ...chunk });
+        }
+      }
+      : undefined
+  });
+
+  if (result.tokenSource === 'local_dict') store.recordTokenMetric('localDictHits');
+  else if (result.tokenSource === 'local_cache') store.recordTokenMetric('cacheHits');
+  else if (result.tokenSource === 'direct_skip') store.recordTokenMetric('directSkipHits');
+  else if (result.tokenSource === 'ai') store.recordTokenMetric('aiCalls');
+
+  const sourceType = safePayload.sourceType || result.mode || 'quick_translate';
   const record = store.createGenerationRecord({
     sourceType,
-    inputText: result.inputText || payload.inputText || '',
+    inputText: result.inputText || safePayload.inputText || '',
     outputText: result.outputText || result.translatedForeign || '',
     ideaText: result.ideaText || '',
     polishedChinese: result.polishedChinese || '',
     translatedForeign: result.translatedForeign || result.outputText || '',
     targetLanguage: result.targetLanguage,
     detectedLanguage: result.detectedLanguage,
-    scene: result.scene || payload.scene || '',
-    tone: result.tone || payload.tone || settings.defaultTone,
+    scene: result.scene || safePayload.scene || '',
+    tone: result.tone || safePayload.tone || settings.defaultTone,
     provider: result.provider
   });
 
-  store.addEvent('generate', { sourceType, provider: result.provider });
+  store.addEvent('generate', {
+    sourceType,
+    provider: result.provider,
+    tokenSource: result.tokenSource || '',
+    isFallback: Boolean(result.isFallback)
+  });
   return { result, record };
 });
 
@@ -232,6 +361,60 @@ ipcMain.handle('copy-text', async (_event, text) => {
 });
 
 ipcMain.handle('paste-text', async (_event, text) => pasteTextToPreviousApp(text || ''));
+ipcMain.handle('speak-text', async (_event, payload) => speech.speakText({
+  ...(payload || {}),
+  settings: store.getSettings(),
+  userDataPath: app.getPath('userData')
+}));
+ipcMain.handle('synthesize-speech', async (_event, payload) => speech.synthesizeSpeech({
+  ...(payload || {}),
+  settings: store.getSettings(),
+  userDataPath: app.getPath('userData')
+}));
+ipcMain.handle('prewarm-speech', async (_event, payload) => speech.prewarmSpeech({
+  ...(payload || {}),
+  settings: store.getSettings(),
+  userDataPath: app.getPath('userData')
+}));
+ipcMain.handle('stop-speaking', async () => speech.stopSpeaking());
+ipcMain.handle('get-voice-pack-status', async () => ({
+  ...speech.getVoicePackStatus(app.getPath('userData')),
+  installing: voiceInstaller.isInstallRunning()
+}));
+ipcMain.handle('install-voice-packs', async (event) => {
+  const userDataPath = app.getPath('userData');
+  const outcome = await voiceInstaller.installEnglishVoicePacks(userDataPath, {
+    onProgress: (info) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('voice-pack-progress', info);
+      }
+    }
+  });
+  if (outcome && outcome.ok) {
+    const updatedSettings = store.updateSettings({ speechEngine: 'piper' });
+    speech.prewarmSpeech({ settings: updatedSettings, userDataPath }).catch(() => {});
+    return { ...outcome, settings: updatedSettings };
+  }
+  return outcome;
+});
+ipcMain.handle('cancel-voice-pack-install', async () => voiceInstaller.cancelVoicePackInstall());
+ipcMain.handle('get-token-stats', async () => ({
+  ...store.getTokenStats(),
+  dictionary: dictionary.getDictionaryStats()
+}));
+ipcMain.handle('clear-translation-cache', async () => store.clearTranslationCache());
+ipcMain.handle('open-local-folder', async (_event, kind) => {
+  const userDataPath = app.getPath('userData');
+  const folderName = kind === 'dictionaries' ? 'dictionaries' : 'voice-packs';
+  const targetDir = path.join(userDataPath, folderName);
+  if (kind === 'dictionaries') {
+    dictionary.initExternalDictionaries(userDataPath);
+  } else {
+    speech.getVoicePackStatus(userDataPath);
+  }
+  const errorMsg = await shell.openPath(targetDir);
+  return { ok: !errorMsg, path: targetDir, message: errorMsg || '' };
+});
 
 ipcMain.handle('get-settings', async () => store.getSettings());
 ipcMain.handle('update-settings', async (_event, patch) => store.updateSettings(patch || {}));

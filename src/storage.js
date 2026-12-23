@@ -8,12 +8,35 @@ function defaultSettings() {
     provider: 'mock',
     defaultTargetLanguage: '英文',
     defaultTone: '自然得体',
+    autoBidirectional: true,
+    manualTargetLanguage: '中文',
+    englishAccent: 'en-US',
+    preferOfflineCache: true,
+    speechRate: 1.0,
+    speechVoice: '',
+    speechEngine: 'piper',
+    speechEngineUserSelected: false,
+    ttsEndpoint: '',
+    ttsApiKey: '',
+    ttsModel: 'tts-1',
+    ttsVoiceUs: 'alloy',
+    ttsVoiceUk: 'fable',
+    ttsVoiceCn: 'nova',
     modelProvider: 'mock',
     modelName: 'deepseek-v4-flash',
     apiKey: '',
     endpoint: 'https://api.deepseek.com',
     httpProxy: '',
     quickWindowAlwaysOnTop: true
+  };
+}
+
+function defaultTokenStats() {
+  return {
+    aiCalls: 0,
+    localDictHits: 0,
+    cacheHits: 0,
+    directSkipHits: 0
   };
 }
 
@@ -32,6 +55,8 @@ function init(userDataPath) {
       generationRecords: [],
       corpusItems: [],
       settings: defaultSettings(),
+      translationCache: {},
+      tokenStats: defaultTokenStats(),
       events: []
     });
   }
@@ -58,12 +83,24 @@ function normalizeDb(rawDb) {
     }))
     : [];
 
+  const mergedSettings = {
+    ...defaultSettings(),
+    ...(rawDb.settings || {})
+  };
+  if (rawDb.settings && !rawDb.settings.speechEngineUserSelected && rawDb.settings.speechEngine === 'system') {
+    mergedSettings.speechEngine = 'piper';
+  }
+
   return {
     generationRecords: Array.isArray(rawDb.generationRecords) ? rawDb.generationRecords : [],
     corpusItems: Array.isArray(rawDb.corpusItems) ? rawDb.corpusItems : migratedCorpus,
-    settings: {
-      ...defaultSettings(),
-      ...(rawDb.settings || {})
+    settings: mergedSettings,
+    translationCache: (rawDb.translationCache && typeof rawDb.translationCache === 'object' && !Array.isArray(rawDb.translationCache))
+      ? rawDb.translationCache
+      : {},
+    tokenStats: {
+      ...defaultTokenStats(),
+      ...(rawDb.tokenStats || {})
     },
     events: Array.isArray(rawDb.events) ? rawDb.events : []
   };
@@ -81,6 +118,8 @@ function readDb() {
       generationRecords: [],
       corpusItems: [],
       settings: defaultSettings(),
+      translationCache: {},
+      tokenStats: defaultTokenStats(),
       events: []
     };
   }
@@ -88,9 +127,31 @@ function readDb() {
 
 function writeDb(db) {
   const normalized = normalizeDb(db);
-  const tempPath = `${dbPath}.tmp`;
+  const dir = path.dirname(dbPath);
+  if (dir && !fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const tempPath = `${dbPath}.${process.pid}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(normalized, null, 2), 'utf8');
-  fs.renameSync(tempPath, dbPath);
+  try {
+    fs.renameSync(tempPath, dbPath);
+  } catch (error) {
+    if (error && ['EXDEV', 'EPERM', 'EBUSY'].includes(error.code)) {
+      fs.copyFileSync(tempPath, dbPath);
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (_cleanupError) {
+        // Ignore temp file cleanup errors.
+      }
+      return;
+    }
+    try {
+      fs.unlinkSync(tempPath);
+    } catch (_cleanupError) {
+      // Ignore temp file cleanup errors.
+    }
+    throw error;
+  }
 }
 
 function getSettings() {
@@ -102,11 +163,46 @@ function updateSettings(patch) {
   const provider = ['mock', 'deepseek', 'openai-compatible'].includes(patch.provider)
     ? patch.provider
     : db.settings.provider;
+  const autoBidirectional = typeof patch.autoBidirectional === 'boolean'
+    ? patch.autoBidirectional
+    : (db.settings.autoBidirectional !== false);
+  const allowedManualTargets = ['中文', '英文', '韩文', '日语', '法语', '德语'];
+  const manualTargetLanguage = allowedManualTargets.includes(patch.manualTargetLanguage)
+    ? patch.manualTargetLanguage
+    : (db.settings.manualTargetLanguage || '中文');
+  const parsedRate = Number(patch.speechRate);
+  const allowedRates = [0.75, 1, 1.25];
+  const speechRate = allowedRates.includes(parsedRate)
+    ? parsedRate
+    : (allowedRates.includes(Number(db.settings.speechRate)) ? Number(db.settings.speechRate) : 1);
+  const speechVoice = typeof patch.speechVoice === 'string'
+    ? patch.speechVoice.trim()
+    : (db.settings.speechVoice || '');
+  const englishAccent = ['en-US', 'en-GB'].includes(patch.englishAccent)
+    ? patch.englishAccent
+    : (['en-US', 'en-GB'].includes(db.settings.englishAccent) ? db.settings.englishAccent : 'en-US');
+  const preferOfflineCache = typeof patch.preferOfflineCache === 'boolean'
+    ? patch.preferOfflineCache
+    : (db.settings.preferOfflineCache !== false);
+  const speechEngine = ['system', 'piper', 'openai-tts'].includes(patch.speechEngine)
+    ? patch.speechEngine
+    : (['system', 'piper', 'openai-tts'].includes(db.settings.speechEngine) ? db.settings.speechEngine : 'piper');
+  const speechEngineUserSelected = typeof patch.speechEngineUserSelected === 'boolean'
+    ? patch.speechEngineUserSelected
+    : (Boolean(patch.speechEngine) || Boolean(db.settings.speechEngineUserSelected));
 
   db.settings = {
     ...defaultSettings(),
     ...db.settings,
     ...patch,
+    autoBidirectional,
+    manualTargetLanguage,
+    englishAccent,
+    preferOfflineCache,
+    speechRate,
+    speechVoice,
+    speechEngine,
+    speechEngineUserSelected,
     provider,
     modelProvider: provider
   };
@@ -278,6 +374,93 @@ function incrementCopyCount(id, field) {
   return corpus;
 }
 
+function buildTranslationCacheKey({ mode, inputText, targetLanguage, scene, tone }) {
+  const normalizedMode = mode === 'scenario_talk' ? 'scenario_talk' : 'translate';
+  const rawText = String(inputText || '').trim().replace(/\s+/g, ' ');
+  const normalizedText = (/^[a-zA-Z0-9\s'".,?!-]+$/.test(rawText) && rawText.length <= 48)
+    ? rawText.toLowerCase()
+    : rawText;
+  const parts = [normalizedMode, normalizedText, String(targetLanguage || '')];
+  if (normalizedMode === 'scenario_talk') {
+    parts.push(String(scene || ''), String(tone || ''));
+  }
+  return parts.join('|');
+}
+
+function getCachedTranslation(cacheKey) {
+  if (!cacheKey) return null;
+  const db = readDb();
+  const entry = db.translationCache[cacheKey];
+  if (!entry || !entry.result) return null;
+  entry.hits = (entry.hits || 0) + 1;
+  entry.lastUsedAt = nowIso();
+  writeDb(db);
+  return entry.result;
+}
+
+function setCachedTranslation(cacheKey, result) {
+  if (!cacheKey || !result || result.isFallback || result.provider === 'Local Mock') return;
+  const db = readDb();
+  db.translationCache[cacheKey] = {
+    result: {
+      mode: result.mode,
+      entryType: result.entryType || 'sentence',
+      inputText: result.inputText || '',
+      ideaText: result.ideaText || '',
+      polishedChinese: result.polishedChinese || '',
+      outputText: result.outputText || result.translatedForeign || '',
+      translatedForeign: result.translatedForeign || result.outputText || '',
+      phonetic: result.phonetic || '',
+      phoneticUs: result.phoneticUs || '',
+      phoneticUk: result.phoneticUk || '',
+      definitions: Array.isArray(result.definitions) ? result.definitions : [],
+      example: result.example || null,
+      scene: result.scene || '',
+      tone: result.tone || '',
+      targetLanguage: result.targetLanguage || '',
+      detectedLanguage: result.detectedLanguage || '',
+      provider: result.provider || ''
+    },
+    hits: 0,
+    updatedAt: nowIso(),
+    lastUsedAt: nowIso()
+  };
+
+  const keys = Object.keys(db.translationCache);
+  if (keys.length > 1000) {
+    keys
+      .sort((a, b) => String(db.translationCache[a].lastUsedAt || '').localeCompare(String(db.translationCache[b].lastUsedAt || '')))
+      .slice(0, keys.length - 1000)
+      .forEach((oldKey) => {
+        delete db.translationCache[oldKey];
+      });
+  }
+  writeDb(db);
+}
+
+function clearTranslationCache() {
+  const db = readDb();
+  db.translationCache = {};
+  writeDb(db);
+  return { ok: true };
+}
+
+function recordTokenMetric(kind) {
+  if (!['aiCalls', 'localDictHits', 'cacheHits', 'directSkipHits'].includes(kind)) return;
+  const db = readDb();
+  db.tokenStats[kind] = (db.tokenStats[kind] || 0) + 1;
+  writeDb(db);
+}
+
+function getTokenStats() {
+  const db = readDb();
+  return {
+    ...defaultTokenStats(),
+    ...db.tokenStats,
+    cacheCount: Object.keys(db.translationCache || {}).length
+  };
+}
+
 function addEvent(type, payload) {
   const db = readDb();
   db.events.unshift({
@@ -304,5 +487,11 @@ module.exports = {
   deleteCorpusItem,
   updateCorpusFavorite,
   incrementCopyCount,
+  buildTranslationCacheKey,
+  getCachedTranslation,
+  setCachedTranslation,
+  clearTranslationCache,
+  recordTokenMetric,
+  getTokenStats,
   addEvent
 };

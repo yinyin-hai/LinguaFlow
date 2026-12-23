@@ -3,4 +3,10 @@ dist/
 out/
 *.log
 .DS_Store
+Thumbs.db
 npm-debug.log*
+.npm-cache/
+.idea/
+.vscode/
+.env
+.env.*
